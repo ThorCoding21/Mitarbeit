@@ -1,0 +1,15 @@
+# Sicherheitsprinzip: ALLES ist ausgeschlossen, nur die Programmdateien der App sind erlaubt.
+# So können Backups, Exporte (CSV/PDF), Testdaten und persönliche Ordner nie versehentlich
+# auf GitHub landen.
+/*
+
+!/.gitignore
+!/index.html
+!/app.js
+!/pdf.js
+!/style.css
+!/sw.js
+!/manifest.webmanifest
+!/icons/
+/icons/*
+!/icons/*.png
