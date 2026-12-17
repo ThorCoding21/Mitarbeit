@@ -6,7 +6,7 @@ Eine schlanke Web-App für Lehrkräfte, um **mündliche Noten direkt im Unterric
 
 ## Funktionen
 
-- **Kurse** mit frei wählbarer Notenskala: Symbole (++ bis −−), Noten 1–6 (optional mit Tendenzen 1, 1−, 2+ … 5−, 6) oder Punkte 0–15
+- **Kurse** mit frei wählbarer Notenskala: Symbole (++ bis −−), Noten 1–6 (optional mit Tendenzen 1, 1−, 2+ … 5−, 6+, 6) oder Punkte 0–15
 - **Kategorien mit Gewichtung** frei definierbar (z. B. Qualität 60 %, Quantität 40 %), pro Eintrag nur die passende Kategorie bewerten
 - **Kachelansicht oder Sitzplan**, Markierung „noch nicht bewertet“
 - **Meldungszähler** mit + und −, Vergleich mit dem Kursdurchschnitt

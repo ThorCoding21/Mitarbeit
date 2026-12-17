@@ -20,7 +20,7 @@
 'use strict';
 (() => {
   const REPO_URL = 'https://github.com/ThorCoding21/Mitarbeit';
-  const VERSION = '1.3.1';
+  const VERSION = '1.3.2';
   const DB_NAME = 'muendliche-noten';
   const STORE = 'kv';
   const VAULT = 'vault';
@@ -197,8 +197,8 @@
     if (c.scale === 'grade') {
       const o = [];
       for (let n = 1; n <= 6; n++) {
-        // Mit Tendenzen: 1, 1−, 2+, 2, 2−, … 5−, 6 (keine 1+, keine 6+/6−)
-        if (c.tendency && n > 1 && n < 6) o.push({ l: n + '+', v: n - 0.3 });
+        // Mit Tendenzen: 1, 1−, 2+, 2, 2−, … 5−, 6+, 6 (keine 1+ und keine 6−)
+        if (c.tendency && n > 1) o.push({ l: n + '+', v: n - 0.3 });
         o.push({ l: String(n), v: n });
         if (c.tendency && n < 6) o.push({ l: n + '−', v: n + 0.3 });
       }
@@ -932,7 +932,7 @@
           ${Object.entries(SCALE_NAMES).map(([k, v]) => `<option value="${k}" ${d.scale === k ? 'selected' : ''}>${v}</option>`).join('')}
         </select></label>
         ${hasEntries ? '<p class="hint">Die Skala kann nicht mehr geändert werden, weil bereits Bewertungen vorliegen.</p>' : ''}
-        ${d.scale === 'grade' ? `<label class="chk"><input type="checkbox" data-bind="tendency" ${d.tendency ? 'checked' : ''}> Tendenzen verwenden: 1, 1−, 2+, 2, 2−, … 5−, 6 (2+ = 1,7 · 2− = 2,3)</label>` : ''}
+        ${d.scale === 'grade' ? `<label class="chk"><input type="checkbox" data-bind="tendency" ${d.tendency ? 'checked' : ''}> Tendenzen verwenden: 1, 1−, 2+, 2, 2−, … 5−, 6+, 6 (2+ = 1,7 · 2− = 2,3)</label>` : ''}
         ${d.scale === 'symbol' ? `<p class="hint">Zahlenwert je Symbol für die Durchschnittsberechnung (wie eine Note):</p>
           <div class="symmap">${SYMBOLS.map((s) => `<label><span class="sym">${s}</span><input type="number" inputmode="decimal" step="0.1" min="0" max="15" data-sym="${s}" value="${esc(d.symbolMap[s])}"></label>`).join('')}</div>` : ''}
         ${d.scale === 'points' ? '<p class="hint">Der Durchschnitt wird in Punkten angezeigt, zusätzlich mit ungefährer Note.</p>' : ''}
@@ -1084,7 +1084,7 @@
         <h3>Notenskalen (pro Kurs einstellbar)</h3>
         <ul>
           <li><strong>Symbole ++ / + / o / − / −−</strong>: werden in Zahlen umgerechnet, standardmäßig 1 / 2 / 3 / 4 / 5. Die Werte sind pro Kurs änderbar.</li>
-          <li><strong>Noten 1–6</strong>, wahlweise mit Tendenzen: 1, 1−, 2+, 2, 2−, … 5−, 6. Ein Plus zählt 0,3 besser, ein Minus 0,3 schlechter (2+ = 1,7 · 2− = 2,3).</li>
+          <li><strong>Noten 1–6</strong>, wahlweise mit Tendenzen: 1, 1−, 2+, 2, 2−, … 5−, 6+, 6. Ein Plus zählt 0,3 besser, ein Minus 0,3 schlechter (2+ = 1,7 · 2− = 2,3).</li>
           <li><strong>Punkte 0–15</strong> (Oberstufe). Zusätzlich wird eine ungefähre Note angezeigt: Note ≈ (17 − Punkte) ÷ 3, z. B. 11 Punkte ≈ 2,0.</li>
         </ul>
         <h3>Schritt 1: Durchschnitt je Kategorie</h3>

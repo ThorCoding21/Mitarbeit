@@ -5,6 +5,9 @@ Die Versionsnummer steht in der App unter ⚙︎ Einstellungen (ganz unten) und 
 
 <!-- NEUE VERSIONEN -->
 
+## Version 1.3.2 – 17.12.2026
+- **Notenskala mit Tendenzen:** Die 6+ ist wieder enthalten, alle Zwischenschritte von 1 bis 6 sind vorhanden: 1, 1−, 2+, 2, 2−, … 5−, 6+, 6 (weiterhin ohne 1+ und 6−).
+
 ## Version 1.3.1 – 17.12.2026
 - Hilfe und README: neuer Abschnitt „Wann gehen Daten verloren?“ (Cache, Websitedaten, App-Symbol, privates Surfen u. a.) mit Tipps zur Absicherung.
 
