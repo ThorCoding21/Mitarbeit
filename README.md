@@ -43,6 +43,31 @@ Dieses Repository enthält **nur den Programmcode**, keinerlei Schülerdaten.
 
 Auf anderen Geräten funktioniert die App in jedem aktuellen Browser (Safari, Chrome, Edge, Firefox) und kann dort ebenfalls installiert werden.
 
+## Wann gehen Daten verloren?
+
+Die Daten liegen verschlüsselt in der Datenbank des Browsers (IndexedDB) – nicht im „Cache“. Der Browser löscht sie ohne Rückfrage an die App, wenn Website-Daten entfernt werden:
+
+| Aktion | Daten |
+|---|---|
+| Nur den **Cache** leeren (z. B. „Bilder und Dateien im Cache“ in Chrome/Edge, „Zwischengespeicherte Webinhalte“ in Firefox) | bleiben erhalten – das Programm wird beim nächsten Start mit Internet neu geladen |
+| **Cookies und Websitedaten** löschen (Chrome, Edge, Firefox) | **gelöscht** |
+| Website-Daten für `thorcoding21.github.io` entfernen | **gelöscht** |
+| Safari: **Verlauf und Websitedaten löschen** | im Safari-Tab **gelöscht**; die installierte Home-Bildschirm-App hat einen eigenen Speicher, kann aber je nach iOS-Version ebenfalls betroffen sein – nicht darauf verlassen |
+| **App-Symbol** vom Home-Bildschirm löschen (iPad) | **gelöscht** |
+| Privates Surfen / Inkognito-Fenster | **gelöscht** beim Schließen des Fensters |
+| Browser neu installieren oder Gerät zurücksetzen | **gelöscht** |
+| Safari-Tab (nicht installiert) 7 Tage nicht benutzt (iOS) | kann von iOS **gelöscht** werden |
+| App-Update von GitHub | bleiben erhalten (bei Formatänderung mit automatischer Sicherheitskopie) |
+
+**So schützen Sie sich:**
+
+1. **Regelmäßig ein Backup speichern** (⚙︎ Einstellungen → Backup speichern) und die Datei **außerhalb des Geräts** aufbewahren, z. B. auf dem Dienstrechner oder einem USB-Stick. Die App erinnert daran (einstellbar 3–30 Tage).
+2. Auf dem iPad nur die **installierte App** nutzen, nicht den Safari-Tab.
+3. Das **App-Symbol nicht löschen** (verschieben ist unbedenklich).
+4. Vor dem Aufräumen des Browsers im Zweifel **zuerst ein Backup** machen.
+
+**Wiederherstellen:** Anmeldebildschirm → „Weitere Optionen“ → „Aus Backup wiederherstellen“, Datei wählen und das Passwort eingeben, das beim Erstellen des Backups galt.
+
 ## Updates
 
 Bei einer neuen Version zeigt die App beim Start mit Internet „Neue Version verfügbar“. Die Daten bleiben erhalten. Muss das Datenformat umgestellt werden, legt die App vorher automatisch eine Sicherheitskopie an. Die Änderungen stehen in der [Versionshistorie](CHANGELOG.md).

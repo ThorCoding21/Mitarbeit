@@ -5,6 +5,9 @@ Die Versionsnummer steht in der App unter ⚙︎ Einstellungen (ganz unten) und 
 
 <!-- NEUE VERSIONEN -->
 
+## Version 1.3.1 – 17.12.2026
+- Hilfe und README: neuer Abschnitt „Wann gehen Daten verloren?“ (Cache, Websitedaten, App-Symbol, privates Surfen u. a.) mit Tipps zur Absicherung.
+
 ## Version 1.3.0 – 17.12.2026
 - **Hilfe in der App:** Über „?“ oben rechts (und auf dem Anmeldebildschirm) mit Anleitung zu allen Funktionen und einer ausführlichen Erklärung der Notenberechnung mit Rechenbeispiel.
 - **Notizen ohne Bewertung:** Im Bewertungsfenster lässt sich eine Notiz auch ohne Bewertung speichern, auch bei fehlenden Schülern. Im Anwesenheitsmodus hat jede Kachel dafür einen 📝-Knopf. Notizen zählen nicht zur Note und erscheinen in Schüleransicht und Exporten.

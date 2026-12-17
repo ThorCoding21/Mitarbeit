@@ -13,7 +13,7 @@
 // Es werden ausschließlich Programmdateien zwischengespeichert – niemals Schülerdaten
 // (diese liegen verschlüsselt in IndexedDB).
 // Bei einer neuen Version die Versionsnummer erhöhen.
-const CACHE = 'muendliche-noten-v1.3.0';
+const CACHE = 'muendliche-noten-v1.3.1';
 const ASSETS = [
   './',
   './index.html',

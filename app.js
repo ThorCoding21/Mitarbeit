@@ -20,7 +20,7 @@
 'use strict';
 (() => {
   const REPO_URL = 'https://github.com/ThorCoding21/Mitarbeit';
-  const VERSION = '1.3.0';
+  const VERSION = '1.3.1';
   const DB_NAME = 'muendliche-noten';
   const STORE = 'kv';
   const VAULT = 'vault';
@@ -1118,6 +1118,12 @@
           <li><strong>Backup</strong> (⚙︎ Einstellungen) speichert eine verschlüsselte Datei – geschützt mit dem Passwort, das beim Speichern galt. Einspielen ersetzt alle Daten auf dem Gerät (es wird nichts zusammengeführt).</li>
           <li>Auf dem iPad die App über <em>Teilen → Zum Home-Bildschirm</em> installieren und immer über das Symbol starten. Safari-Tab und Home-Bildschirm-App haben <strong>getrennte</strong> Datenspeicher.</li>
         </ul>`)}
+      ${sec('Wann gehen Daten verloren?', `
+        <p>Die Daten liegen verschlüsselt in der Datenbank des Browsers (IndexedDB) – nicht im „Cache“. Der Browser löscht sie ohne Rückfrage an die App, wenn Website-Daten entfernt werden:</p>
+        <table class="kv loss"><tr><th>Nur den <strong>Cache</strong> leeren (z. B. „Bilder und Dateien im Cache“ in Chrome/Edge, „Zwischengespeicherte Webinhalte“ in Firefox)</th><td class="ok">bleiben erhalten – das Programm wird beim nächsten Start mit Internet neu geladen</td></tr><tr><th><strong>Cookies und Websitedaten</strong> löschen (Chrome, Edge, Firefox)</th><td class="bad"><strong>gelöscht</strong></td></tr><tr><th>Website-Daten für <code>thorcoding21.github.io</code> entfernen</th><td class="bad"><strong>gelöscht</strong></td></tr><tr><th>Safari: <strong>Verlauf und Websitedaten löschen</strong></th><td class="bad">im Safari-Tab <strong>gelöscht</strong>; die installierte Home-Bildschirm-App hat einen eigenen Speicher, kann aber je nach iOS-Version ebenfalls betroffen sein – nicht darauf verlassen</td></tr><tr><th><strong>App-Symbol</strong> vom Home-Bildschirm löschen (iPad)</th><td class="bad"><strong>gelöscht</strong></td></tr><tr><th>Privates Surfen / Inkognito-Fenster</th><td class="bad"><strong>gelöscht</strong> beim Schließen des Fensters</td></tr><tr><th>Browser neu installieren oder Gerät zurücksetzen</th><td class="bad"><strong>gelöscht</strong></td></tr><tr><th>Safari-Tab (nicht installiert) 7 Tage nicht benutzt (iOS)</th><td class="bad">kann von iOS <strong>gelöscht</strong> werden</td></tr><tr><th>App-Update von GitHub</th><td class="ok">bleiben erhalten (bei Formatänderung mit automatischer Sicherheitskopie)</td></tr></table>
+        <h3>So schützen Sie sich</h3>
+        <ol><li><strong>Regelmäßig ein Backup speichern</strong> (⚙︎ Einstellungen → Backup speichern) und die Datei <strong>außerhalb des Geräts</strong> aufbewahren, z. B. auf dem Dienstrechner oder einem USB-Stick. Die App erinnert daran (einstellbar 3–30 Tage).</li><li>Auf dem iPad nur die <strong>installierte App</strong> nutzen, nicht den Safari-Tab.</li><li>Das <strong>App-Symbol nicht löschen</strong> (verschieben ist unbedenklich).</li><li>Vor dem Aufräumen des Browsers im Zweifel <strong>zuerst ein Backup</strong> machen.</li></ol>
+        <p><strong>Wiederherstellen:</strong> Anmeldebildschirm → „Weitere Optionen“ → „Aus Backup wiederherstellen“, Datei wählen und das Passwort eingeben, das beim Erstellen des Backups galt.</p>`)}
       ${sec('Updates & Kompatibilität', `
         <p>Gibt es eine neue Version, erscheint beim Start mit Internet „Neue Version verfügbar → Jetzt aktualisieren“. Ihre Daten bleiben dabei erhalten, sie liegen getrennt vom Programm.</p>
         <ul>

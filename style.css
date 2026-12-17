@@ -367,3 +367,8 @@ button.seat-empty.target { border-color: var(--accent); background: var(--accent
 .help-body li { margin: .3em 0; }
 .legal { font-size: .78rem; color: var(--muted); text-align: center; margin-top: 1.2em; line-height: 1.4; }
 .formula { font-family: ui-monospace, Menlo, monospace; background: var(--bg); padding: .5em .7em; border-radius: 8px; }
+table.loss td.bad { color: var(--bad); }
+table.loss td.ok { color: var(--ok); }
+table.loss { table-layout: fixed; width: 100%; }
+table.loss th { width: 45%; }
+table.loss th, table.loss td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
