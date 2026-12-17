@@ -10,6 +10,9 @@
 !/style.css
 !/sw.js
 !/manifest.webmanifest
+!/README.md
+!/CHANGELOG.md
+!/LICENSE
 !/icons/
 /icons/*
 !/icons/*.png

@@ -1,4 +1,14 @@
 /*
+ * Copyright (C) 2026 ThorCoding21
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later version.
+ * This program is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+ * PARTICULAR PURPOSE. See the GNU General Public License (file LICENSE) for details.
+ *
  * Mündliche Noten – lokale, verschlüsselte Web-App
  *
  * Datenschutz:
@@ -9,10 +19,13 @@
  */
 'use strict';
 (() => {
-  const VERSION = '1.2.0';
+  const REPO_URL = 'https://github.com/ThorCoding21/Mitarbeit';
+  const VERSION = '1.3.0';
   const DB_NAME = 'muendliche-noten';
   const STORE = 'kv';
   const VAULT = 'vault';
+  const PREV = 'vault-before-update'; // Sicherheitskopie vor einer Datenumstellung
+  const DATA_V = 2; // Version des Datenformats (nicht der App)
   const ITER = 600000;
   const MIN_PW = 8;
   const SYMBOLS = ['++', '+', 'o', '−', '−−'];
@@ -26,7 +39,7 @@
 
   let session = null; // { key, salt, iter, data }
   const ui = {
-    view: 'courses', courseId: null, studentId: null,
+    view: 'courses', courseId: null, studentId: null, helpBack: 'courses',
     mode: 'rate', onlyUnrated: false, period: 'all',
     highlight: null, lastPick: null, draft: null,
     date: null, seatEdit: false, seatSel: null, calMonth: null,
@@ -36,6 +49,7 @@
   let hiddenAt = null;
   let waitingWorker = null;
   let lastEnvelope = null; // zuletzt gespeicherter, verschlüsselter Stand (für Backups)
+  let prevCopy = null; // Sicherheitskopie vor der letzten Datenumstellung (für Export ohne await)
 
   // ---------------------------------------------------------------- Hilfsfunktionen
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -133,7 +147,10 @@
     } catch {
       throw new Error('password');
     }
-    return { key, salt, iter, data: migrate(JSON.parse(dec.decode(plain))) };
+    const raw = JSON.parse(dec.decode(plain));
+    const fromV = raw.v || 1;
+    if (fromV > DATA_V) throw new Error('newer');
+    return { key, salt, iter, fromV, data: migrate(raw) };
   }
 
   let saveChain = Promise.resolve();
@@ -149,7 +166,7 @@
 
   // ---------------------------------------------------------------- Datenmodell
   function emptyData() {
-    return { v: 1, settings: { lockMin: 5, backupDays: 7, lastBackup: 0 }, courses: [] };
+    return { v: DATA_V, settings: { lockMin: 5, backupDays: 7, lastBackup: 0, pickMode: 'random' }, courses: [] };
   }
   function migrate(d) {
     const base = emptyData();
@@ -160,6 +177,8 @@
       c.hands = c.hands || {}; c.seats = c.seats || {}; c.days = c.days || [];
       c.rows = c.rows || 5; c.cols = c.cols || 6; c.layout = c.layout || 'tiles'; c.frontBottom = !!c.frontBottom;
     });
+    // Format 2: Notizen ohne Bewertung (Eintrag mit cat = null), Modus der Zufallsauswahl
+    d.v = DATA_V;
     return d;
   }
   function newCourse() {
@@ -245,7 +264,17 @@
     if (v == null) return '–';
     return c.scale === 'points' ? `${nf.format(v)} P (≈ Note ${nf.format(pointsToGrade(v))})` : nf.format(v);
   }
-  const catName = (c, id) => (c.categories.find((k) => k.id === id) || {}).name || '?';
+  const isNote = (e) => e.cat == null; // Notiz ohne Bewertung
+  const isRating = (e) => e.cat != null;
+  const catName = (c, id) => (id == null ? 'Notiz' : (c.categories.find((k) => k.id === id) || {}).name || '?');
+  const entryHTML = (c, e) => (isNote(e)
+    ? `📝 <em>Notiz:</em> ${esc(e.n)}`
+    : `${esc(catName(c, e.cat))}: <strong>${esc(e.l)}</strong>${e.n ? ` – ${esc(e.n)}` : ''}`);
+  // Durchschnitt der Meldungen je Stunde im ganzen Kurs (Mittel über alle Schüler mit gezählten Stunden)
+  function courseHandAvg(c) {
+    const avgs = c.students.map((s) => handStats(c, s.id).avg).filter((v) => v != null);
+    return avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : null;
+  }
   const studentName = (c, id) => (c.students.find((s) => s.id === id) || {}).name || '?';
   const periodLabel = (p) => ({ all: 'Gesamt', h1: '1. Halbjahr', h2: '2. Halbjahr' }[p]);
 
@@ -509,7 +538,7 @@
     return `<header class="bar">
       ${back ? `<button class="icon-btn back" data-act="nav" data-view="${back}" aria-label="Zurück">‹</button>` : '<span class="bar-logo">✎</span>'}
       <h1>${esc(title)}</h1>
-      <div class="bar-actions">${actions}<button class="icon-btn" data-act="lock" title="Sperren" aria-label="Sperren">🔒</button></div>
+      <div class="bar-actions">${actions}${ui.view === 'help' ? '' : '<button class="icon-btn" data-act="help" title="Hilfe" aria-label="Hilfe">?</button>'}<button class="icon-btn" data-act="lock" title="Sperren" aria-label="Sperren">🔒</button></div>
     </header>`;
   }
   function periodSelect(c) {
@@ -535,8 +564,8 @@
 
   // ---------------------------------------------------------------- Ansichten
   function render() {
-    if (!session) { renderLogin(); return; }
-    const views = { courses: viewCourses, course: viewCourse, edit: viewEdit, overview: viewOverview, student: viewStudent, settings: viewSettings, calendar: viewCalendar };
+    if (!session && ui.view !== 'help') { renderLogin(); return; }
+    const views = { help: viewHelp, courses: viewCourses, course: viewCourse, edit: viewEdit, overview: viewOverview, student: viewStudent, settings: viewSettings, calendar: viewCalendar };
     if (['course', 'overview', 'student'].includes(ui.view) && !course()) ui.view = 'courses';
     const y = window.scrollY;
     app.innerHTML = (views[ui.view] || viewCourses)();
@@ -566,6 +595,8 @@
         <button type="submit" class="primary big">Einrichten</button>
         <p class="muted center">oder</p>
         ${restore}
+        <p class="center"><button type="button" data-act="help">? Hilfe &amp; Anleitung</button></p>
+        <p class="legal">Privates Open-Source-Projekt ohne Gewähr. Für den Einsatz mit Schülerdaten gelten die Vorgaben der eigenen Schule bzw. des Landes (z. B. Genehmigung privater Endgeräte) – bitte vorher klären. Lizenz: GNU GPL v3.</p>
       </form></main>`;
     } else {
       app.innerHTML = `<main class="login"><form class="panel" data-form="login">
@@ -573,10 +604,12 @@
         <p>Die Daten sind verschlüsselt. Bitte Passwort eingeben.</p>
         <label>Passwort<input type="password" name="pw" autocomplete="current-password" required autofocus></label>
         <button type="submit" class="primary big">Entsperren</button>
+        <p class="center"><button type="button" data-act="help">? Hilfe &amp; Anleitung</button></p>
         <details class="muted"><summary>Weitere Optionen</summary>
           <p>Daten aus einem Backup wiederherstellen (ersetzt die Daten auf diesem Gerät):</p>
           ${restore}
         </details>
+        <p class="legal">Privates Open-Source-Projekt ohne Gewähr. Für den Einsatz mit Schülerdaten gelten die Vorgaben der eigenen Schule bzw. des Landes (z. B. Genehmigung privater Endgeräte) – bitte vorher klären. Lizenz: GNU GPL v3.</p>
       </form></main>`;
     }
     const f = app.querySelector('[autofocus]');
@@ -598,7 +631,7 @@
             <button class="card-main" data-act="open-course" data-id="${c.id}">
               <strong>${esc(c.name)} ${today ? '<span class="today-tag">heute</span>' : ''}</strong>
               <span>${esc([c.subject, c.term].filter(Boolean).join(' · '))}</span>
-              <span class="muted">${c.students.length} Schüler · ${c.entries.length} Bewertungen${c.days && c.days.length ? ' · ' + c.days.map((w) => WEEKDAYS[w]).join(', ') : ''}</span>
+              <span class="muted">${c.students.length} Schüler · ${c.entries.filter(isRating).length} Bewertungen${c.days && c.days.length ? ' · ' + c.days.map((w) => WEEKDAYS[w]).join(', ') : ''}</span>
             </button>
             <div class="card-actions">
               <button data-act="open-overview" data-id="${c.id}">Übersicht</button>
@@ -635,13 +668,21 @@
         <button class="hand-minus" data-act="hand" data-id="${s.id}" data-d="-1" aria-label="${esc(s.name)}: Meldung minus eins" ${h ? '' : 'disabled'}>−</button>
       </div>`;
     }
-    const n = c.entries.filter((e) => e.sid === s.id && e.d.startsWith(day)).length;
+    const dayE = c.entries.filter((e) => e.sid === s.id && e.d.startsWith(day));
+    const n = dayE.filter(isRating).length;
+    const note = dayE.some(isNote) ? ' · 📝' : '';
     const st = stats(c, s.id);
     const cls = ['tile', ab ? 'absent' : (n ? 'rated' : 'unrated'), ab === 'u' ? 'absent-u' : '', ui.highlight === s.id ? 'hl' : '', extra].join(' ');
-    const meta = ab ? (ab === 'e' ? 'fehlt (entsch.)' : 'fehlt (unentsch.)') : `Ø ${fmtAvg(c, st.overall)} · ${st.count}×${h ? ` · ✋${h}` : ''}`;
+    const meta = (ab ? (ab === 'e' ? 'fehlt (entsch.)' : 'fehlt (unentsch.)') : `Ø ${fmtAvg(c, st.overall)} · ${st.count}×${h ? ` · ✋${h}` : ''}`) + note;
+    const badge = n && !ab ? `<span class="t-badge" title="an diesem Tag bewertet">${n}</span>` : '';
+    if (ui.mode === 'att') {
+      return `<div class="${cls} wrap">
+        <button class="tile-main" data-act="tile" data-id="${s.id}">${name}<span class="t-meta">${meta}</span></button>${badge}
+        <button class="tile-note" data-act="note" data-id="${s.id}" aria-label="${esc(s.name)}: Notiz eintragen" title="Notiz">📝</button>
+      </div>`;
+    }
     return `<button class="${cls}" data-act="tile" data-id="${s.id}">
-      ${name}<span class="t-meta">${meta}</span>
-      ${n && !ab ? `<span class="t-badge" title="an diesem Tag bewertet">${n}</span>` : ''}
+      ${name}<span class="t-meta">${meta}</span>${badge}
     </button>`;
   }
 
@@ -704,7 +745,7 @@
     const att = c.att[day] || {};
     const hands = c.hands[day] || {};
     const list = sortedStudents(c);
-    const ratedDay = new Set(c.entries.filter((e) => e.d.startsWith(day)).map((e) => e.sid));
+    const ratedDay = new Set(c.entries.filter((e) => isRating(e) && e.d.startsWith(day)).map((e) => e.sid));
     const present = list.filter((s) => !att[s.id]);
     const ratedCount = present.filter((s) => ratedDay.has(s.id)).length;
     const handTotal = Object.values(hands).reduce((a, b) => a + b, 0);
@@ -724,7 +765,7 @@
     const hint = {
       rate: '',
       hands: '<strong>Meldungen zählen:</strong> Kachel antippen = +1, „−“ = −1.',
-      att: '<strong>Anwesenheit:</strong> Tippen wechselt: anwesend → fehlt entschuldigt → fehlt unentschuldigt.',
+      att: '<strong>Anwesenheit:</strong> Tippen wechselt: anwesend → fehlt entschuldigt → fehlt unentschuldigt. 📝 = Notiz ohne Bewertung.',
     }[ui.mode];
     const absent = list.length - present.length;
 
@@ -744,7 +785,9 @@
           <button class="${seats ? '' : 'on'}" data-act="layout" data-layout="tiles">Kacheln</button>
           <button class="${seats ? 'on' : ''}" data-act="layout" data-layout="seats">Sitzplan</button>
         </div>
-        <button data-act="random" ${present.length ? '' : 'disabled'}>🎲 Wer ist dran?</button>
+        <span class="btn-group pick-group"><button data-act="random" ${present.length ? '' : 'disabled'}>🎲 Wer ist dran?</button><select data-change="pickMode" aria-label="Art der Zufallsauswahl" title="Art der Zufallsauswahl">
+          ${Object.entries(PICK_MODES).map(([k, v]) => `<option value="${k}" ${pickMode() === k ? 'selected' : ''}>${v}</option>`).join('')}
+        </select></span>
         ${ui.mode === 'rate' ? `<label class="chk inline"><input type="checkbox" data-act="toggle-unrated" ${ui.onlyUnrated ? 'checked' : ''}> nur noch nicht bewertet</label>` : ''}
         ${seats ? '<button data-act="seat-edit">✎ Sitzplan bearbeiten</button>' : ''}
       </div>`}
@@ -760,6 +803,17 @@
     const dayEntries = c.entries.filter((e) => e.sid === sid && e.d.startsWith(day)).sort((a, b) => b.d.localeCompare(a.d));
     const sel = modalState?.sel || {};
     const h = (c.hands[day] || {})[sid] || 0;
+    const ab = (c.att[day] || {})[sid];
+    const hs = handStats(c, sid);
+    const ca = courseHandAvg(c);
+    let cmp = '';
+    if (hs.avg != null && ca != null && ca > 0) {
+      const r = hs.avg / ca;
+      cmp = r < 0.75 ? 'meldet sich seltener als der Kurs' : r > 1.25 ? 'meldet sich häufiger als der Kurs' : 'etwa wie der Kurs';
+    }
+    const handInfo = hs.lessons
+      ? `Ø ${nf.format(hs.avg)} je Stunde · Kurs Ø ${ca == null ? '–' : nf.format(ca)} · ${hs.total} gesamt in ${hs.lessons} Std.${cmp ? ` – <strong>${cmp}</strong>` : ''}`
+      : 'Noch keine Meldungen gezählt.';
     return `
       <div class="rate">
         <div class="rate-head">
@@ -767,26 +821,33 @@
           <span class="muted">Ø gesamt ${fmtAvgLong(c, st.overall)}</span>
         </div>
         ${isToday() ? '' : `<p class="banner warn">Erfassung für ${fmtDayLong(day)}</p>`}
+        <div class="seg att-seg" role="group" aria-label="Anwesenheit">
+          <button class="${ab ? '' : 'on'}" data-act="att-modal" data-v="">Anwesend</button>
+          <button class="${ab === 'e' ? 'on' : ''}" data-act="att-modal" data-v="e">Fehlt entsch.</button>
+          <button class="${ab === 'u' ? 'on' : ''}" data-act="att-modal" data-v="u">Fehlt unentsch.</button>
+        </div>
+        ${ab ? '<p class="hint">Als fehlend markiert. Eine Notiz ist optional.</p>' : `
         <div class="hand-row">
           <span>✋ Meldungen ${isToday() ? 'heute' : 'am ' + fmtDate(day)}</span>
           <button class="icon-btn" data-act="hand-modal" data-d="-1" aria-label="Meldung minus eins" ${h ? '' : 'disabled'}>−</button>
           <strong class="hand-num">${h}</strong>
           <button class="icon-btn" data-act="hand-modal" data-d="1" aria-label="Meldung plus eins">＋</button>
         </div>
-        ${c.categories.map((k) => `
+        <p class="hand-info muted">${handInfo}</p>`}
+        ${ab ? '' : c.categories.map((k) => `
           <div class="cat-row">
             <div class="cat-name">${esc(k.name)} <span class="muted">${k.weight} % · Ø ${fmtAvg(c, st.cats[k.id].avg)} (${st.cats[k.id].n})</span></div>
             <div class="scale scale-${c.scale}">
               ${opts.map((o) => `<button class="sv ${sel[k.id] === o.l ? 'on' : ''}" data-act="pick" data-cat="${k.id}" data-l="${esc(o.l)}">${esc(o.l)}</button>`).join('')}
             </div>
           </div>`).join('')}
-        <label>Notiz (optional, sachlich)<input name="note" id="rateNote" maxlength="200" autocomplete="off" value="${esc(modalState?.note || '')}"></label>
+        <label>Notiz (sachlich; auch ohne Bewertung speicherbar)<input name="note" id="rateNote" maxlength="200" autocomplete="off" value="${esc(modalState?.note || '')}"></label>
         <div class="row end">
           <button data-act="modal-close">Schließen</button>
           <button class="primary" data-act="save-rating">Speichern</button>
         </div>
         ${dayEntries.length ? `<h3>${isToday() ? 'Heute' : 'Am ' + fmtDate(day)}</h3><ul class="entries">${dayEntries.map((e) => `
-          <li><span>${e.d.slice(11, 16)} · ${esc(catName(c, e.cat))}: <strong>${esc(e.l)}</strong>${e.n ? ` – ${esc(e.n)}` : ''}</span>
+          <li><span>${e.d.slice(11, 16)} · ${entryHTML(c, e)}</span>
           <button class="icon-btn small" data-act="del-entry" data-id="${e.id}" aria-label="Löschen">✕</button></li>`).join('')}</ul>` : ''}
       </div>`;
   }
@@ -972,11 +1033,106 @@
         ${st.missing.length && st.overall != null ? `<p class="hint">Noch ohne Bewertung: ${esc(st.missing.join(', '))}. Der Gesamtschnitt wird anteilig aus den übrigen Kategorien berechnet.</p>` : ''}
       </section>
       <section class="panel">
-        <h2>Einträge (${list.length})</h2>
+        <h2>Einträge (${list.filter(isRating).length} Bewertung${list.filter(isRating).length === 1 ? '' : 'en'}${list.some(isNote) ? `, ${list.filter(isNote).length} Notiz${list.filter(isNote).length === 1 ? '' : 'en'}` : ''})</h2>
         ${list.length ? `<ul class="entries">${list.map((e) => `
-          <li><span><span class="muted">${fmtDateTime(e.d)}</span><br>${esc(catName(c, e.cat))}: <strong>${esc(e.l)}</strong>${e.n ? ` – ${esc(e.n)}` : ''}</span>
+          <li><span><span class="muted">${fmtDateTime(e.d)}</span><br>${entryHTML(c, e)}</span>
           <button class="icon-btn small" data-act="del-entry" data-id="${e.id}" aria-label="Löschen">✕</button></li>`).join('')}</ul>` : '<p class="muted">Noch keine Einträge.</p>'}
       </section>
+    </main>`;
+  }
+
+  // ---------------------------------------------------------------- Hilfe
+  function viewHelp() {
+    const sec = (title, body, open = false) => `<details class="help-sec" ${open ? 'open' : ''}><summary>${title}</summary><div class="help-body">${body}</div></details>`;
+    return bar('Hilfe & Anleitung', { back: ui.helpBack || 'courses' }) + `<main class="narrow help">
+      <p class="muted">Version ${VERSION} · Tippen Sie auf ein Thema, um es aufzuklappen.</p>
+      ${sec('Erste Schritte', `
+        <ol>
+          <li><strong>Passwort festlegen.</strong> Damit werden alle Daten auf diesem Gerät verschlüsselt. Wenn Sie es vergessen, sind die Daten verloren – es gibt keine Wiederherstellung ohne Passwort.</li>
+          <li><strong>Kurs anlegen</strong> (＋ Neuer Kurs): Name, Fach, Schuljahr, Notenskala und Kategorien mit Gewichtung festlegen.</li>
+          <li><strong>Schüler eintragen:</strong> eine Zeile pro Name einfügen (z. B. aus einer Tabelle kopiert) oder eine CSV-/Textdatei laden.</li>
+          <li>Optional: <strong>Unterrichtstage</strong> ankreuzen (für Kalender und Tageswechsel) und den <strong>Beginn des 2. Halbjahres</strong> eintragen.</li>
+          <li><strong>Backup</strong> regelmäßig speichern (⚙︎ Einstellungen).</li>
+        </ol>`, true)}
+      ${sec('Im Unterricht: Bewerten, Meldungen, Anwesenheit', `
+        <p>Oben im Kurs wählen Sie den <strong>Modus</strong>:</p>
+        <ul>
+          <li><strong>Bewerten:</strong> Kachel antippen öffnet das Bewertungsfenster. Pro Eintrag bewerten Sie nur die Kategorie(n), die gerade passen. Nach dem Speichern kann man die Eingabe kurz rückgängig machen.</li>
+          <li><strong>✋ Meldungen:</strong> Kachel antippen = +1, kleines „−“ = −1.</li>
+          <li><strong>Anwesenheit:</strong> Antippen wechselt anwesend → fehlt entschuldigt → fehlt unentschuldigt. 📝 öffnet eine Notiz.</li>
+        </ul>
+        <p><strong>Kacheln:</strong> oranger Punkt = an diesem Tag noch nicht bewertet · grün mit Zahl = bewertet (Anzahl) · gestrichelt = fehlt · 📝 = Notiz vorhanden.</p>
+        <p><strong>Bewertungsfenster:</strong> Hier können Sie zusätzlich die Anwesenheit setzen und Meldungen zählen. Beides wird sofort gespeichert; „Speichern“ geht auch ohne Bewertung oder Notiz. Unter dem Zähler steht, wie oft sich der Schüler im Schnitt je Stunde meldet – im Vergleich zum Kursdurchschnitt.</p>
+        <p><strong>„nur noch nicht bewertet“</strong> blendet alle aus, die an diesem Tag schon eine Bewertung haben.</p>`)}
+      ${sec('Notizen', `
+        <p>Eine Notiz kann <strong>mit oder ohne Bewertung</strong> gespeichert werden – auch bei fehlenden Schülern (z. B. „Attest nachgereicht“). Einfach im Bewertungsfenster das Notizfeld ausfüllen und „Speichern“ tippen.</p>
+        <p>Notizen ohne Bewertung erscheinen als „📝 Notiz“ in der Schüleransicht und in den Exporten. Sie <strong>zählen nicht</strong> zur Note. Bitte nur sachliche, für die Notengebung nötige Angaben notieren.</p>`)}
+      ${sec('Zufallsauswahl „Wer ist dran?“', `
+        <p>Gezogen wird nur unter den anwesenden Schülern, nie zweimal hintereinander derselbe. Ist „nur noch nicht bewertet“ aktiv, kommen zuerst die an diesem Tag noch nicht Bewerteten dran. Neben dem Würfel wählen Sie die Art:</p>
+        <ul>
+          <li><strong>rein zufällig:</strong> alle haben die gleiche Chance.</li>
+          <li><strong>wenig Meldungen bevorzugt:</strong> Wer sich im Schnitt seltener meldet, wird wahrscheinlicher gezogen (Gewicht = 1 ÷ (0,5 + Ø Meldungen je Stunde)). Wer sich 0-mal meldet, kommt etwa 3-mal so oft dran wie jemand mit 1 Meldung je Stunde.</li>
+          <li><strong>wenig bewertet bevorzugt:</strong> Wer im gewählten Zeitraum weniger Bewertungen hat, wird wahrscheinlicher gezogen. Das hilft, am Ende für alle genug Noten zu haben.</li>
+        </ul>
+        <p>Es bleibt immer Zufall – auch Schüler mit vielen Meldungen können drankommen. So ist die Auswahl für die Klasse nicht vorhersehbar.</p>`)}
+      ${sec('Sitzplan', `
+        <p>Umschalten mit <strong>Kacheln / Sitzplan</strong>. Unter „✎ Sitzplan bearbeiten“ legen Sie Reihen und Plätze fest, tippen einen Schüler und dann einen freien Platz an. Zwei Schüler nacheinander antippen tauscht die Plätze. „Übrige alphabetisch verteilen“ füllt freie Plätze auf. „Tafel unten anzeigen“ dreht die Ansicht.</p>`)}
+      ${sec('Nachträglich erfassen & Kalender', `
+        <p>Mit ‹ und › über dem Kurs springen Sie zum vorherigen/nächsten Unterrichtstag, oder Sie wählen ein Datum. Alles, was Sie dann eingeben, wird für diesen Tag gespeichert (Hinweis „Nachträgliche Erfassung“ über den Kacheln).</p>
+        <p>📅 <strong>Kalender</strong> (Startseite): zeigt pro Tag die Kurse. Umrandet = laut Plan Unterricht, gefüllt = an diesem Tag wurde etwas erfasst. Antippen öffnet den Kurs an diesem Tag.</p>`)}
+      ${sec('Berechnung und Bewertung', `
+        <h3>Notenskalen (pro Kurs einstellbar)</h3>
+        <ul>
+          <li><strong>Symbole ++ / + / o / − / −−</strong>: werden in Zahlen umgerechnet, standardmäßig 1 / 2 / 3 / 4 / 5. Die Werte sind pro Kurs änderbar.</li>
+          <li><strong>Noten 1–6</strong>, wahlweise mit Tendenzen: 1, 1−, 2+, 2, 2−, … 5−, 6. Ein Plus zählt 0,3 besser, ein Minus 0,3 schlechter (2+ = 1,7 · 2− = 2,3).</li>
+          <li><strong>Punkte 0–15</strong> (Oberstufe). Zusätzlich wird eine ungefähre Note angezeigt: Note ≈ (17 − Punkte) ÷ 3, z. B. 11 Punkte ≈ 2,0.</li>
+        </ul>
+        <h3>Schritt 1: Durchschnitt je Kategorie</h3>
+        <p>Alle Bewertungen einer Kategorie werden gleich stark gemittelt (arithmetisches Mittel).</p>
+        <h3>Schritt 2: Gewichteter Gesamtwert</h3>
+        <p class="formula">Gesamt = Σ (Gewicht × Kategorie-Ø) ÷ Σ Gewichte</p>
+        <p>Es zählen nur Kategorien, in denen es schon Bewertungen gibt. Fehlt eine Kategorie noch, werden die übrigen anteilig hochgerechnet (die App weist darauf hin). Gewichte müssen nicht 100 % ergeben – sie werden immer anteilig verrechnet.</p>
+        <h3>Beispiel</h3>
+        <table class="kv">
+          <tr><th>Qualität (60 %)</th><td>Bewertungen 2 und 3 → Ø 2,5</td></tr>
+          <tr><th>Quantität (40 %)</th><td>Bewertung 1 → Ø 1,0</td></tr>
+          <tr class="total"><th>Gesamt</th><td>(60 × 2,5 + 40 × 1,0) ÷ 100 = <strong>1,9</strong></td></tr>
+        </table>
+        <p>Gäbe es noch keine Quantitäts-Bewertung, wäre der Gesamtwert 2,5 (nur Qualität).</p>
+        <h3>Was nicht in die Note einfließt</h3>
+        <ul>
+          <li><strong>Meldungen</strong> sind eine reine Zählung. Der Ø je Stunde zählt nur Tage, an denen Meldungen gezählt wurden und der Schüler anwesend war. Er dient als Anhaltspunkt, z. B. für eine Bewertung in der Kategorie „Quantität“.</li>
+          <li><strong>Fehlzeiten</strong> und <strong>Notizen</strong> werden nur aufgelistet.</li>
+        </ul>
+        <h3>Halbjahre</h3>
+        <p>Ist ein Beginn des 2. Halbjahres eingetragen, können Übersicht, Schüleransicht und Exporte nach Gesamt, 1. oder 2. Halbjahr gefiltert werden. Maßgeblich ist das Datum des Eintrags.</p>
+        <p class="hint">Der berechnete Wert ist eine <strong>Entscheidungshilfe</strong>. Die Note legen Sie pädagogisch fest.</p>`)}
+      ${sec('Übersicht & Exporte', `
+        <p>📊 <strong>Übersicht</strong>: alle Schüler mit Ø je Kategorie, Gesamtwert, Meldungen und Fehlzeiten. Ein Name öffnet die Schüleransicht mit allen Einträgen.</p>
+        <p>Exporte gibt es als <strong>CSV</strong> (für Excel/Numbers) und <strong>PDF</strong> (zum Drucken): Übersicht, alle Einträge und die Auskunft für einen einzelnen Schüler (z. B. für Elterngespräche oder eine Auskunftsanfrage nach DSGVO).</p>
+        <p class="hint">Exportierte Dateien sind <strong>nicht verschlüsselt</strong>. Bitte sicher aufbewahren und nicht per privater Mail verschicken.</p>`)}
+      ${sec('Backup, Sicherheit & Datenschutz', `
+        <ul>
+          <li>Alle Daten liegen nur auf diesem Gerät, verschlüsselt mit AES-256. Es gibt keinen Server und keine Übertragung.</li>
+          <li>Die App sperrt sich nach der eingestellten Zeit ohne Bedienung automatisch.</li>
+          <li><strong>Backup</strong> (⚙︎ Einstellungen) speichert eine verschlüsselte Datei – geschützt mit dem Passwort, das beim Speichern galt. Einspielen ersetzt alle Daten auf dem Gerät (es wird nichts zusammengeführt).</li>
+          <li>Auf dem iPad die App über <em>Teilen → Zum Home-Bildschirm</em> installieren und immer über das Symbol starten. Safari-Tab und Home-Bildschirm-App haben <strong>getrennte</strong> Datenspeicher.</li>
+        </ul>`)}
+      ${sec('Updates & Kompatibilität', `
+        <p>Gibt es eine neue Version, erscheint beim Start mit Internet „Neue Version verfügbar → Jetzt aktualisieren“. Ihre Daten bleiben dabei erhalten, sie liegen getrennt vom Programm.</p>
+        <ul>
+          <li>Braucht eine neue Version ein geändertes Datenformat, stellt sie die Daten beim Entsperren automatisch um und legt vorher eine <strong>Sicherheitskopie</strong> des alten Stands an (⚙︎ Einstellungen → Sicherheitskopie vor Update).</li>
+          <li>Backups älterer Versionen lassen sich immer in neuere einspielen.</li>
+          <li>Eine ältere App-Version öffnet keine Daten einer neueren, sondern zeigt eine Warnung. Dabei wird nichts verändert.</li>
+          <li>Empfehlung: vor einem Update ein Backup speichern.</li>
+        </ul>`)}
+      ${sec('Lizenz & Haftung', `
+        <p><strong>Mündliche Noten</strong> ist freie Software unter der <strong>GNU General Public License, Version 3</strong> (oder neuer). Sie dürfen das Programm nutzen, untersuchen, verändern und weitergeben. Veröffentlichte veränderte Fassungen müssen ebenfalls unter der GPL stehen und ihren Quelltext offenlegen.</p>
+        <p>Das Programm wird <strong>ohne jede Gewährleistung</strong> bereitgestellt. Für den Einsatz mit Schülerdaten gelten die Vorgaben der eigenen Schule bzw. des Landes (z. B. Genehmigung privater Endgeräte) – bitte vorher klären.</p>
+        <p>Die Daten verarbeitet allein die Person, die die App auf ihrem Gerät nutzt. Der Anbieter der Webseite erhält keine Daten.</p>
+        <p>Quelltext und vollständiger Lizenztext: <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">${REPO_URL.replace('https://', '')}</a> (Datei LICENSE).</p>`)}
+      ${sec('Schuljahr abschließen', `
+        <p>Kurs bearbeiten (✎) → ganz unten <strong>„Kurs exportieren &amp; löschen“</strong>: Zuerst wird eine CSV-Datei mit allen Daten erstellt, danach wird der Kurs nach Bestätigung endgültig gelöscht.</p>`)}
     </main>`;
   }
 
@@ -1005,6 +1161,15 @@
         </div>
         <label>Erinnerung an Backup nach<select data-change="backupDays">${opt([0, 3, 7, 14, 30], s.backupDays, 'Tagen')}</select></label>
       </section>
+      <section class="panel" id="prevPanel" hidden>
+        <h2>Sicherheitskopie vor Update</h2>
+        <p id="prevInfo" class="muted"></p>
+        <p class="muted">Nur für den Notfall: Falls nach einem Update etwas nicht stimmt, diese Datei speichern und über „Backup einspielen“ zurückholen. Sie ist mit dem Passwort verschlüsselt, das zu diesem Zeitpunkt galt.</p>
+        <div class="row">
+          <button data-act="prev-export">⤓ Sicherheitskopie speichern</button>
+          <button data-act="prev-delete">Sicherheitskopie löschen</button>
+        </div>
+      </section>
       <section class="panel">
         <h2>Speicher</h2>
         <p id="storageInfo" class="muted">Prüfe …</p>
@@ -1015,7 +1180,8 @@
         <p>Löscht alle Kurse, Bewertungen und das Passwort endgültig von diesem Gerät.</p>
         <button class="danger" data-act="wipe">Alles löschen</button>
       </section>
-      <p class="muted center">Version ${VERSION} · Daten verschlüsselt mit AES-256-GCM · keine Übertragung an Server</p>
+      <p class="muted center">Version ${VERSION} (Datenformat ${DATA_V}) · Daten verschlüsselt mit AES-256-GCM · keine Übertragung an Server<br>
+        Open Source unter der GNU GPL v3 · © 2026 ThorCoding21 · <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">Quelltext auf GitHub</a></p>
     </main>`;
   }
   async function fillStorageInfo() {
@@ -1032,6 +1198,12 @@
       }
     } catch { /* ignorieren */ }
     el.textContent = txt || 'Keine Angaben verfügbar.';
+    try { prevCopy = await idbGet(PREV); } catch { prevCopy = null; }
+    const panel = $('#prevPanel');
+    if (panel && prevCopy) {
+      panel.hidden = false;
+      $('#prevInfo').textContent = `Datenstand vor der Umstellung am ${fmtDateTime(nowStr(new Date(prevCopy.at)))} (Datenformat ${prevCopy.fromV} → ${prevCopy.toV}).`;
+    }
   }
 
   // ---------------------------------------------------------------- Anmelden / Sperren
@@ -1062,7 +1234,9 @@
     let res;
     try { res = await decryptEnvelope(env, pw); } catch (e) {
       hideBusy();
-      toast(e.message === 'password' ? 'Falsches Passwort für dieses Backup.' : 'Backup konnte nicht gelesen werden.', { type: 'err' });
+      toast(e.message === 'password' ? 'Falsches Passwort für dieses Backup.'
+        : e.message === 'newer' ? 'Dieses Backup stammt von einer neueren App-Version. Bitte zuerst die App aktualisieren.'
+        : 'Backup konnte nicht gelesen werden.', { type: 'err', ms: 6000 });
       return;
     }
     hideBusy();
@@ -1082,6 +1256,7 @@
       await idbSet(VAULT, env);
       lastEnvelope = env;
       await unlock(res);
+      if (res.fromV < DATA_V) await save();
     }
     toast('Backup eingespielt.');
   }
@@ -1116,14 +1291,21 @@
         const env = await idbGet(VAULT);
         const res = await decryptEnvelope(env, f.pw.value);
         lastEnvelope = env;
+        if (res.fromV < DATA_V) {
+          // Datenformat wird umgestellt: vorher den alten, verschlüsselten Stand aufbewahren
+          await idbSet(PREV, { fromV: res.fromV, toV: DATA_V, app: VERSION, at: new Date().toISOString(), env });
+        }
         hideBusy();
         await unlock(res);
+        if (res.fromV < DATA_V) { await save(); toast('Daten wurden für die neue Version umgestellt. Eine Sicherheitskopie des alten Stands liegt unter Einstellungen.', { ms: 6000 }); }
       } catch (e) {
         hideBusy();
         btn.disabled = false;
         f.pw.value = '';
         f.pw.focus();
-        toast(e.message === 'password' ? 'Falsches Passwort.' : 'Daten konnten nicht gelesen werden.', { type: 'err' });
+        toast(e.message === 'password' ? 'Falsches Passwort.'
+          : e.message === 'newer' ? 'Diese Daten stammen von einer neueren App-Version. Bitte die App aktualisieren (Seite neu laden, mit Internet). Es wurde nichts verändert.'
+          : 'Daten konnten nicht gelesen werden.', { type: 'err', ms: e.message === 'newer' ? 9000 : 3500 });
       }
     },
     async changepw(f) {
@@ -1213,7 +1395,7 @@
     });
     const sids = new Set(students.map((s) => s.id));
     const kids = new Set(cats.map((k) => k.id));
-    c.entries = c.entries.filter((e) => sids.has(e.sid) && kids.has(e.cat));
+    c.entries = c.entries.filter((e) => sids.has(e.sid) && (isNote(e) || kids.has(e.cat)));
     for (const [day, m] of Object.entries(c.att)) {
       for (const sid of Object.keys(m)) if (!sids.has(sid)) delete m[sid];
       if (!Object.keys(m).length) delete c.att[day];
@@ -1270,17 +1452,42 @@
     await save();
   }
 
+  const PICK_MODES = { random: 'rein zufällig', hands: 'wenig Meldungen bevorzugt', rated: 'wenig bewertet bevorzugt' };
+  const pickMode = () => (PICK_MODES[data().settings.pickMode] ? data().settings.pickMode : 'random');
+  // Gewichtung: Wer sich selten meldet bzw. selten bewertet wurde, wird wahrscheinlicher gezogen –
+  // es bleibt aber Zufall, damit die Auswahl für die Klasse nicht vorhersehbar ist.
+  function pickWeights(c, pool, mode) {
+    if (mode === 'hands') {
+      const ca = courseHandAvg(c) ?? 0;
+      return pool.map((s) => { const a = handStats(c, s.id).avg; return 1 / (0.5 + (a == null ? ca : a)); });
+    }
+    if (mode === 'rated') {
+      const counts = pool.map((s) => stats(c, s.id, curPeriod(c)).count);
+      const min = Math.min(...counts);
+      return counts.map((n) => 1 / (1 + n - min));
+    }
+    return pool.map(() => 1);
+  }
   function pickRandom() {
     const c = course();
     const day = curDate();
     const att = c.att[day] || {};
     const present = c.students.filter((s) => !att[s.id]);
-    const ratedToday = new Set(c.entries.filter((e) => e.d.startsWith(day)).map((e) => e.sid));
+    const ratedToday = new Set(c.entries.filter((e) => isRating(e) && e.d.startsWith(day)).map((e) => e.sid));
     let pool = ui.onlyUnrated ? present.filter((s) => !ratedToday.has(s.id)) : present;
     if (!pool.length) pool = present;
     if (pool.length > 1) pool = pool.filter((s) => s.id !== ui.lastPick);
     if (!pool.length) return;
-    const s = pool[crypto.getRandomValues(new Uint32Array(1))[0] % pool.length];
+    const mode = pickMode();
+    const w = pickWeights(c, pool, mode);
+    const sum = w.reduce((a, b) => a + b, 0);
+    let r = (crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32) * sum;
+    let i = 0;
+    while (i < pool.length - 1 && r >= w[i]) { r -= w[i]; i++; }
+    const s = pool[i];
+    let why = '';
+    if (mode === 'hands') { const hs = handStats(c, s.id); why = hs.avg == null ? 'noch keine Meldungen gezählt' : `Ø ${nf.format(hs.avg)} Meldungen je Stunde`; }
+    if (mode === 'rated') { const n = stats(c, s.id, curPeriod(c)).count; why = `bisher ${n} Bewertung${n === 1 ? '' : 'en'}`; }
     ui.lastPick = s.id; ui.highlight = s.id;
     ui.keepScroll = true;
     render();
@@ -1288,6 +1495,7 @@
       <div class="pick">
         <p class="muted">Dran ist …</p>
         <p class="pick-name">${esc(s.name)}</p>
+        <p class="muted">${esc(PICK_MODES[mode])}${why ? ` · ${why}` : ''}</p>
         <div class="row center">
           <button data-act="random">🎲 Nochmal</button>
           <button class="primary" data-act="pick-rate" data-id="${s.id}">Bewerten</button>
@@ -1298,6 +1506,10 @@
   const actions = {
     'modal-close': () => closeModal(modalState && modalState.type === 'confirm' ? false : null),
     lock,
+    help() {
+      if (ui.view !== 'help') ui.helpBack = session ? ui.view : 'courses';
+      ui.view = 'help'; closeModal(); render(); window.scrollTo(0, 0);
+    },
     nav(el) {
       ui.view = el.dataset.view;
       if (ui.view !== 'edit') ui.draft = null;
@@ -1453,6 +1665,17 @@
       openRating(sid);
     },
     'rate-student'() { openRating(ui.studentId); },
+    note(el) { ui.highlight = el.dataset.id; openRating(el.dataset.id); },
+    async 'att-modal'(el) {
+      const c = course();
+      const day = curDate();
+      const sid = modalState.sid;
+      const m = c.att[day] || (c.att[day] = {});
+      if (el.dataset.v) m[sid] = el.dataset.v; else delete m[sid];
+      if (!Object.keys(m).length) delete c.att[day];
+      await save();
+      ui.keepScroll = true; render(); refreshRating();
+    },
     pick(el) {
       const k = el.dataset.cat;
       modalState.sel[k] = modalState.sel[k] === el.dataset.l ? undefined : el.dataset.l;
@@ -1463,10 +1686,19 @@
       const st = modalState;
       const note = ($('#rateNote')?.value || '').trim();
       const opts = scaleOptions(c);
-      const picks = Object.entries(st.sel).filter(([, l]) => l !== undefined);
-      if (!picks.length) return toast('Bitte in mindestens einer Kategorie eine Bewertung wählen.', { type: 'err' });
+      const absent = (c.att[curDate()] || {})[st.sid];
+      const picks = absent ? [] : Object.entries(st.sel).filter(([, l]) => l !== undefined);
+      if (!picks.length && !note) {
+        // Anwesenheit und Meldungen werden schon beim Antippen gespeichert – hier nur bestätigen und schließen
+        const h = (c.hands[curDate()] || {})[st.sid] || 0;
+        closeModal();
+        ui.highlight = null; ui.keepScroll = true; render();
+        return toast(`${studentName(c, st.sid)}: ${absent ? (absent === 'e' ? 'fehlt entschuldigt' : 'fehlt unentschuldigt') : `anwesend · ✋ ${h} Meldung${h === 1 ? '' : 'en'}`} – gespeichert`);
+      }
       const d = stamp();
-      const created = picks.map(([cat, l]) => ({ id: uid(), sid: st.sid, cat, l, v: (opts.find((o) => o.l === l) || {}).v, d, n: note }));
+      const created = picks.length
+        ? picks.map(([cat, l]) => ({ id: uid(), sid: st.sid, cat, l, v: (opts.find((o) => o.l === l) || {}).v, d, n: note }))
+        : [{ id: uid(), sid: st.sid, cat: null, l: '', v: null, d, n: note }];
       c.entries.push(...created);
       await save();
       closeModal();
@@ -1474,7 +1706,7 @@
       ui.keepScroll = true;
       render();
       const ids = new Set(created.map((e) => e.id));
-      toast(`${studentName(c, st.sid)}: ${created.map((e) => `${catName(c, e.cat)} ${e.l}`).join(', ')}`, {
+      toast(`${studentName(c, st.sid)}: ${picks.length ? created.map((e) => `${catName(c, e.cat)} ${e.l}`).join(', ') : 'Notiz gespeichert'}`, {
         undo: async () => { c.entries = c.entries.filter((e) => !ids.has(e.id)); await save(); ui.keepScroll = true; render(); toast('Rückgängig gemacht.'); },
       });
     },
@@ -1484,7 +1716,7 @@
       if (!e) return;
       const inModal = !!el.closest('#modal');
       if (!inModal) {
-        const ok = await confirmDialog({ title: 'Eintrag löschen?', text: `${esc(fmtDateTime(e.d))} · ${esc(catName(c, e.cat))}: <strong>${esc(e.l)}</strong>`, ok: 'Löschen', danger: true });
+        const ok = await confirmDialog({ title: 'Eintrag löschen?', text: `${esc(fmtDateTime(e.d))} · ${entryHTML(c, e)}`, ok: 'Löschen', danger: true });
         if (!ok) return;
       }
       c.entries = c.entries.filter((x) => x.id !== e.id);
@@ -1526,9 +1758,24 @@
       if (!ok) return;
       await saveChain;
       await idbDel(VAULT);
+      await idbDel(PREV);
+      prevCopy = null;
       session = null;
       render();
       toast('Alle Daten wurden gelöscht.');
+    },
+    async 'prev-export'() {
+      const p = prevCopy; // ohne vorheriges await (iOS-Teilen)
+      if (!p) return;
+      await deliverFile(`muendliche-noten-vor-update-${p.at.slice(0, 10)}.json`, JSON.stringify(p.env), 'application/json');
+    },
+    async 'prev-delete'() {
+      const ok = await confirmDialog({ title: 'Sicherheitskopie löschen?', text: 'Die Kopie des Datenstands vor dem Update wird gelöscht. Ihre aktuellen Daten bleiben unverändert.', ok: 'Löschen', danger: true });
+      if (!ok) return;
+      await idbDel(PREV);
+      prevCopy = null;
+      const panel = $('#prevPanel'); if (panel) panel.hidden = true;
+      toast('Sicherheitskopie gelöscht.');
     },
     'update-app'() {
       if (waitingWorker) waitingWorker.postMessage('skipWaiting');
@@ -1537,6 +1784,7 @@
 
   const changes = {
     period(el) { ui.period = el.value; render(); },
+    async pickMode(el) { data().settings.pickMode = el.value; await save(); toast(`Zufallsauswahl: ${PICK_MODES[el.value]}`); },
     date(el) { if (/^\d{4}-\d{2}-\d{2}$/.test(el.value)) setDate(el.value); },
     async rows(el) { await setGrid('rows', el.value); },
     async cols(el) { await setGrid('cols', el.value); },

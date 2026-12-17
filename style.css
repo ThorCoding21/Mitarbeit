@@ -1,3 +1,14 @@
+/*
+ * Copyright (C) 2026 ThorCoding21
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later version.
+ * This program is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+ * PARTICULAR PURPOSE. See the GNU General Public License (file LICENSE) for details.
+ */
 :root {
   --bg: #f4f6fb;
   --panel: #ffffff;
@@ -329,3 +340,30 @@ button.seat-empty.target { border-color: var(--accent); background: var(--accent
 .btn-group { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
 .btn-group .lbl { padding: 0 .7em; font-size: .9rem; color: var(--muted); }
 .btn-group button { border: 0; border-left: 1px solid var(--line); border-radius: 0; }
+
+/* ---------- Anwesenheits-Kachel mit Notiz-Knopf ---------- */
+.tile.wrap { padding: 0; display: flex; align-items: stretch; overflow: hidden; }
+.tile.wrap .tile-main { flex: 1; min-width: 0; border: 0; border-radius: 0; background: none; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: .3em; padding: .7em .8em; padding-bottom: 2.6em; text-align: left; color: inherit; }
+.seatplan .tile.wrap .tile-main { padding: .5em .55em 2.4em; }
+.tile.wrap .tile-note { position: absolute; right: 5px; bottom: 5px; width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 9px; background: var(--panel); font-size: 1.05rem; }
+.tile.wrap.absent .tile-note { opacity: 1; }
+
+/* ---------- Bewertungsfenster ---------- */
+.att-seg { display: flex; margin: .2em 0 .7em; }
+.att-seg button { flex: 1; min-width: 0; padding-left: .3em; padding-right: .3em; font-size: .9rem; }
+.hand-info { margin: -.5em 0 .8em; font-size: .85rem; }
+
+/* ---------- Zufallsauswahl ---------- */
+.pick-group button { border: 0; border-radius: 0; }
+.pick-group select { border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--panel); max-width: 15em; }
+
+/* ---------- Hilfe ---------- */
+.help-sec { margin: 0 0 .6em; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+.help-sec > summary { padding: .85em 1em; font-weight: 600; cursor: pointer; min-height: 44px; }
+.help-sec[open] > summary { border-bottom: 1px solid var(--line); }
+.help-body { padding: .4em 1em 1em; line-height: 1.5; }
+.help-body h3 { margin: 1em 0 .3em; font-size: 1rem; }
+.help-body ul, .help-body ol { padding-left: 1.3em; }
+.help-body li { margin: .3em 0; }
+.legal { font-size: .78rem; color: var(--muted); text-align: center; margin-top: 1.2em; line-height: 1.4; }
+.formula { font-family: ui-monospace, Menlo, monospace; background: var(--bg); padding: .5em .7em; border-radius: 8px; }
